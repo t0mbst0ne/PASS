@@ -1,0 +1,287 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Keypad Lock</title>
+<style>
+:root{
+  --bg:#000;
+  --fg:#fff;
+  --accent:#28a745;
+  --key-border:#fff;
+  --disabled-opacity:0.45;
+}
+
+html,body{
+  height:100%;
+  margin:0;
+  background:var(--bg);
+  color:var(--fg);
+  font-family:Inter, Arial, sans-serif;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+
+.container{text-align:center; position:relative; z-index:1;}
+
+.input-display{
+  margin-bottom:16px;
+  font-size:28px;
+  letter-spacing:8px;
+  font-weight:600;
+}
+
+.keypad{
+  display:grid;
+  grid-template-columns:repeat(3,80px);
+  grid-template-rows:repeat(4,80px);
+  gap:14px;
+  justify-content:center;
+  margin-bottom:14px;
+  user-select:none;
+}
+
+.key{
+  width:80px;
+  height:80px;
+  border:2px solid var(--key-border);
+  border-radius:50%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:26px;
+  cursor:pointer;
+  transition:transform .08s ease, background .12s ease;
+  color:var(--fg);
+  background:transparent;
+}
+
+.key:active{ transform:scale(.96); background:#111; }
+.key.zero{ grid-column:2 / 3; }
+
+.enter-button{
+  width:260px;
+  height:50px;
+  background:var(--accent);
+  color:var(--fg);
+  border:none;
+  font-size:18px;
+  font-weight:700;
+  cursor:pointer;
+  border-radius:8px;
+  transition: background 0.3s ease;
+  margin-top:12px;
+}
+
+.error{
+  margin-top:14px;
+  color:#ff3b3b;
+  font-weight:700;
+  min-height:20px;
+  font-size:15px;
+}
+
+.attempts{
+  margin-top:6px;
+  font-size:13px;
+  color:#aaa;
+}
+
+.locked .key{
+  opacity:var(--disabled-opacity);
+  pointer-events:none;
+  filter:grayscale(.2);
+  animation: pulse 1.8s infinite ease-in-out;
+}
+
+.locked .enter-button{
+  animation: flashRed 1s infinite;
+  pointer-events:none;
+}
+
+@keyframes pulse {0%{box-shadow:0 0 0 0 rgba(255,0,0,0.08);}70%{box-shadow:0 0 0 14px rgba(255,0,0,0);}100%{box-shadow:0 0 0 0 rgba(255,0,0,0);}}
+@keyframes flashRed{0%,100%{background:var(--accent);}50%{background:#ff3b3b;}}
+
+#easterEgg{
+  position:fixed;
+  top:0; left:0;
+  width:100%;
+  height:100%;
+  background:rgba(0,0,0,0.95);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  z-index:999;
+  flex-direction:column;
+  color:#fff;
+  font-size:24px;
+  text-align:center;
+  display:none;
+}
+
+#easterEgg img{
+  max-width:400px;
+  border-radius:12px;
+  margin-bottom:20px;
+  animation: bounce 1s infinite alternate;
+}
+
+@keyframes bounce{
+  0%{transform:translateY(0);}
+  100%{transform:translateY(-15px);}
+}
+
+@media(max-width:420px){
+  .key{ width:64px; height:64px; font-size:20px; }
+  .enter-button{ width:220px; }
+  .input-display{ font-size:22px; letter-spacing:6px; }
+  #easterEgg img{ max-width:250px; }
+}
+</style>
+</head>
+<body>
+<div class="container" id="root">
+  <div class="input-display" id="display">----</div>
+  <div class="keypad" id="keypad">
+    <div class="key">1</div>
+    <div class="key">2</div>
+    <div class="key">3</div>
+    <div class="key">4</div>
+    <div class="key">5</div>
+    <div class="key">6</div>
+    <div class="key">7</div>
+    <div class="key">8</div>
+    <div class="key">9</div>
+    <div class="key zero">0</div>
+  </div>
+  <button class="enter-button" id="enterBtn">Enter</button>
+  <div class="error" id="error"></div>
+  <div class="attempts" id="attempts"></div>
+
+  <!-- sounds -->
+  <audio id="beep" src="https://freesound.org/data/previews/466/466540_960385-lq.mp3"></audio>
+  <audio id="success" src="https://freesound.org/data/previews/320/320655_5260875-lq.mp3"></audio>
+</div>
+
+<!-- Easter Egg Overlay -->
+<div id="easterEgg">
+  <img src="https://media.giphy.com/media/Vuw9m5wXviFIQ/giphy.gif" alt="Rickroll">
+  <div>🎵 You just got Rickrolled! 🎵</div>
+  <audio id="rickAudio" autoplay src="https://www.myinstants.com/media/sounds/rickroll.mp3"></audio>
+</div>
+
+<script>
+const correctCode = "1221";
+const rickrollCode = "0000";
+const maxTimer = 65;
+const maxAttemptsBeforeLongLock = 5;
+let input = "";
+let attempts = 0;
+let isLocked = false;
+let lockIntervalId = null;
+
+const root = document.getElementById('root');
+const display = document.getElementById('display');
+const errorDiv = document.getElementById('error');
+const attemptsDiv = document.getElementById('attempts');
+const keys = Array.from(document.querySelectorAll('.key'));
+const enterBtn = document.getElementById('enterBtn');
+const beep = document.getElementById('beep');
+const success = document.getElementById('success');
+const easterEgg = document.getElementById('easterEgg');
+const rickAudio = document.getElementById('rickAudio');
+
+function updateDisplay(){
+  display.textContent = input.padEnd(4,'-');
+  attemptsDiv.textContent = `Attempts: ${attempts}`;
+}
+
+keys.forEach(k=>{
+  k.addEventListener('click',()=>{
+    if(isLocked) return;
+    if(input.length>=4) return;
+    input += k.textContent.trim();
+    updateDisplay();
+  });
+});
+
+enterBtn.addEventListener('click',()=>{
+  if(isLocked) return;
+
+  if(input === correctCode){
+    success.play();
+    window.open("https://t0mbst0ne.github.io/t0mb/index.html","_blank");
+    input=""; updateDisplay(); errorDiv.textContent="";
+    return;
+  }
+
+  if(input === rickrollCode){
+    // Show Easter egg overlay
+    easterEgg.style.display = "flex";
+    rickAudio.play();
+    input=""; updateDisplay();
+    return;
+  }
+
+  attempts++;
+  beep.play();
+  let timer = Math.min(10*attempts,maxTimer);
+  if(attempts>=maxAttemptsBeforeLongLock) timer = maxTimer;
+
+  const unlockTimestamp = Date.now() + timer*1000;
+  localStorage.setItem('lockoutEnd', unlockTimestamp);
+  localStorage.setItem('attempts', attempts);
+
+  startLockout(timer);
+  input=""; updateDisplay();
+});
+
+function startLockout(seconds){
+  isLocked=true;
+  root.classList.add('locked');
+  if(lockIntervalId) clearInterval(lockIntervalId);
+
+  let remaining = seconds;
+  errorDiv.textContent = `INVALID CODE! Lockout: ${remaining}s`;
+
+  lockIntervalId = setInterval(()=>{
+    remaining--;
+    if(remaining>0){
+      errorDiv.textContent = `INVALID CODE! Lockout: ${remaining}s`;
+    } else {
+      clearInterval(lockIntervalId);
+      lockIntervalId=null;
+      isLocked=false;
+      root.classList.remove('locked');
+      errorDiv.textContent="";
+      localStorage.removeItem('lockoutEnd');
+    }
+  },1000);
+}
+
+// persistent lockout on reload
+window.addEventListener('load',()=>{
+  const lockoutEnd = parseInt(localStorage.getItem('lockoutEnd'),10);
+  const savedAttempts = parseInt(localStorage.getItem('attempts'),10);
+  if(savedAttempts) attempts = savedAttempts;
+
+  if(lockoutEnd && lockoutEnd > Date.now()){
+    const remaining = Math.ceil((lockoutEnd - Date.now())/1000);
+    startLockout(remaining);
+  }
+  updateDisplay();
+});
+
+document.addEventListener('keydown',(e)=>{
+  if(isLocked) return;
+  if(e.key>='0' && e.key<='9'){
+    if(input.length<4){ input+=e.key; updateDisplay(); }
+  } else if(e.key==='Enter'){ enterBtn.click(); }
+  else if(e.key==='Backspace'){ input=input.slice(0,-1); updateDisplay(); }
+});
+updateDisplay();
+</script>
+</body>
+</html>
